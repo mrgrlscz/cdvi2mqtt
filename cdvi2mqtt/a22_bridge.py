@@ -415,6 +415,7 @@ class ControllerWorker:
     def run(self) -> None:
         print(f"[{self.ctrl_id}] Starting worker for {self.host} (event_size={self.event_size})", flush=True)
         error_streak = 0
+        availability_published = False
         try:
             while not self.stop_event.is_set():
                 try:
@@ -426,8 +427,10 @@ class ControllerWorker:
                         self._publish_event(ev)
                     self._sync_doors_state()
 
-                    if error_streak > 0 or self.last_doors_poll == 0:
-                        self.mqtt.publish(self.availability_topic, payload="online", qos=1, retain=True)
+                    if not availability_published or error_streak > 0:
+                        info = self.mqtt.publish(self.availability_topic, payload="online", qos=1, retain=True)
+                        print(f"[{self.ctrl_id}] Published {self.availability_topic}=online (rc={info.rc})", flush=True)
+                        availability_published = True
                     if error_streak > 0:
                         print(f"[{self.ctrl_id}] Connection restored, resuming normal polling.", flush=True)
                         error_streak = 0
@@ -439,8 +442,9 @@ class ControllerWorker:
                         flush=True,
                     )
                     self.atrium.logged_in = False
-                    if error_streak >= 3:
+                    if error_streak >= 1:
                         self.mqtt.publish(self.availability_topic, payload="offline", qos=1, retain=True)
+                        availability_published = False
                     self.stop_event.wait(retry_delay)
                     continue
 
