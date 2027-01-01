@@ -12,14 +12,15 @@ export MQTT_PASSWORD
 MQTT_PASSWORD=$(jq -r '.mqtt_password // ""' /data/options.json)
 export MQTT_BASE_PREFIX
 MQTT_BASE_PREFIX=$(jq -r '.mqtt_base_prefix // "cdvi"' /data/options.json)
-export A22_INTERVAL
-A22_INTERVAL=$(jq -r '.a22_interval // 0.5' /data/options.json)
-export DOORS_INTERVAL
-DOORS_INTERVAL=$(jq -r '.doors_interval // 5.0' /data/options.json)
-export A22_EVENT_SIZE
-A22_EVENT_SIZE=$(jq -r '.event_size // 10' /data/options.json)
 
-# Serialize controller list as compact JSON for multi-thread Python execution
+export A22_INTERVAL
+A22_INTERVAL=$(jq -r '.a22_interval // 0.2' /data/options.json)
+export DOORS_INTERVAL
+DOORS_INTERVAL=$(jq -r '.doors_interval // 10.0' /data/options.json)
+export A22_EVENT_SIZE
+A22_EVENT_SIZE=$(jq -r '.event_size // 5' /data/options.json)
+
+# Serialize controller list (per-controller credentials and door suffixes)
 export A22_CONTROLLERS_JSON
 A22_CONTROLLERS_JSON=$(jq -c '.controllers // []' /data/options.json)
 
