@@ -32,5 +32,3 @@ schema:
       enabled: bool
       username: str
       password: str
-      door_1_suffix: str?
-      door_2_suffix: str?
