@@ -15,11 +15,7 @@ options:
   a22_interval: 0.5
   doors_interval: 5.0
   event_size: 10
-  controllers:
-    - id: ""
-      name: ""
-      host: ""
-      enabled: true
+  controllers: []
 schema:
   mqtt_host: str
   mqtt_port: int
