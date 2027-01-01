@@ -24,7 +24,11 @@ def build_mqtt_client(prefix: str) -> mqtt.Client:
     user = os.environ.get("MQTT_USER", "")
     password = os.environ.get("MQTT_PASSWORD", "")
 
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    if hasattr(mqtt, "CallbackAPIVersion"):
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    else:
+        client = mqtt.Client()
+
     if user:
         client.username_pw_set(user, password)
 
