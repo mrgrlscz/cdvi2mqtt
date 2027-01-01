@@ -94,17 +94,17 @@ class Atrium:
     def extract_parts(self, event: dict[str, str]) -> dict[str, Any]:
         """Normalize an Atrium EVENT attribute dictionary."""
         labels = {
-            "0": "PORTE DÉVERROUILLÉE",
-            "1": "PORTE VERROUILLÉE",
-            "6": "PORTE FORCÉE",
-            "8": "ACCÈS ACCORDÉ",
-            "9": "ACCÈS REFUSÉ",
-            "11": "PORTE RESTAURÉE",
-            "13": "ACCÈS ACCORDÉ",
-            "16": "ACCÈS REFUSÉ",
-            "17": "OUVERTURE PORTE",
-            "18": "PORTE VERROUILLÉE",
-            "251": "PORTE MODIFIÉE",
+            "0": "DOOR UNLOCKED",         # Logical unlock / command (unlock, unlock_T, operator)
+            "1": "DOOR LOCKED",           # Logical lock / return to locked state
+            "6": "DOOR FORCED",           # Contact detecting unauthorized opening (ON)
+            "8": "ACCESS GRANTED",        # Access/badge granted (reader/direction 1)
+            "9": "ACCESS DENIED",         # Badge/code denied (reader/direction 1)
+            "11": "DOOR RESTORED",        # Return to normal after door forced / left open (OFF)
+            "13": "ACCESS GRANTED",       # Duplicate of 8 (other reader/direction or access mode)
+            "16": "ACCESS DENIED",        # Duplicate of 9 (other denial context)
+            "17": "DOOR OPENED",          # Controller-side door opening (verify depending on wired contact)
+            "18": "DOOR LOCKED",          # Duplicate of 1 (depending on firmware: closing / end of door cycle)
+            "251": "DOOR MODIFIED",       # Configuration or internal state change of the door
         }
         evt_code = str(event.get("obj_evt", "")).strip()
         label = labels.get(evt_code, f"événement {evt_code}")
