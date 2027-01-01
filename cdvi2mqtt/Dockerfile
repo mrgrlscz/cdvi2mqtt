@@ -1,4 +1,4 @@
-ARG BUILD_FROM
+ARG BUILD_FROM=alpine:3.20
 FROM ${BUILD_FROM}
 
 # Install Python runtime, MQTT client, HTTP client, and JSON helper
