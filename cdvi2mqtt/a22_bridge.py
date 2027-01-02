@@ -459,6 +459,9 @@ class ControllerWorker:
         self.last_nb: int | None = None
         self.last_doors_poll: float = 0.0
         self.last_door_states: dict[str, str] = {}
+        self.recent_event_sigs: set[tuple[Any, ...]] = set()
+        self.recent_event_order: list[tuple[Any, ...]] = []
+        self.low_nb_streak: int = 0
 
     @property
     def cmd_topic(self) -> str:
@@ -518,15 +521,36 @@ class ControllerWorker:
         except ValueError:
             nb = None
 
+        evt_code = str(ev.get("obj_evt") or "").strip()
+        event_time = (ev.get("time") or ev.get("event_time") or "").strip()
+        obj_id = str(ev.get("obj_id") or "").strip()
+        sig = (nb, evt_code, event_time, obj_id)
+
+        if sig in self.recent_event_sigs:
+            return
+
         if nb is not None and self.last_nb is not None:
-            if nb == self.last_nb:
-                return
-            if nb < self.last_nb:
-                print(f"[{self.ctrl_id}] Event counter reset detected ({self.last_nb} -> {nb}), resyncing.", flush=True)
+            if nb <= self.last_nb:
+                if nb <= 5 and self.last_nb > 20:
+                    self.low_nb_streak += 1
+                    if self.low_nb_streak < 3:
+                        return
+                    print(
+                        f"[{self.ctrl_id}] Confirmed event counter reset ({self.last_nb} -> {nb}).",
+                        flush=True,
+                    )
+                    self.recent_event_sigs.clear()
+                    self.recent_event_order.clear()
+                    self.low_nb_streak = 0
+                else:
+                    return
+            else:
+                self.low_nb_streak = 0
 
         parts = self.atrium.extract_parts(ev)
         now_ts = int(time.time())
-        event_time = (ev.get("time") or ev.get("event_time") or time.strftime("%Y-%m-%d %H:%M:%S")).strip()
+        if not event_time:
+            event_time = time.strftime("%Y-%m-%d %H:%M:%S")
 
         state_payload = {
             **parts,
@@ -541,6 +565,13 @@ class ControllerWorker:
             qos=0,
             retain=False,
         )
+
+        self.recent_event_sigs.add(sig)
+        self.recent_event_order.append(sig)
+        if len(self.recent_event_order) > 500:
+            oldest = self.recent_event_order.pop(0)
+            self.recent_event_sigs.discard(oldest)
+
         if nb is not None:
             self.last_nb = nb
 
