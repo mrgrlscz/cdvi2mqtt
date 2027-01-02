@@ -17,16 +17,19 @@ import requests
 EVENT_LABELS: dict[str, str] = {
     "0": "Door Unlocked",           # Unlocked (indefinitely)
     "1": "Door Locked",             # Locked (normal state)
+    "4": "Pre-Alarm",               # Opened too long after access granted
+    "5": "In Alarm",                # Opened too long after access granted
     "6": "Door Forced",             # Contact Forced
-    "8": "ACCESS GRANTED",
-    "9": "ACCESS DENIED",
+    "8": "Access Granted",          # Card known and accepted
+    "9": "Access Denied",           # Card unknown or rejected
+    "10": "In Alarm Restore",       # Closed after alarm
     "11": "Door Restore",           # Contact Restored
-    "12": "Door Enabled",           # Access Disabled
-    "13": "Door Disabled",          # Access Enabled
-    "16": "ACCESS DENIED",
+    "12": "Door Enabled",           # Card access allowed
+    "13": "Door Disabled",          # Do not allow card access
     "17": "Unlocked For Access",    # Unlocked (for delay)
     "18": "Locked After Access",    # Locked (after delay)
-    "251": "Door Modified",         # Door Configuration Changed
+    "251": "Configuration",         # Configuration Changed
+    "252": "Deleted",               # Card Deleted
 }
 
 
@@ -81,6 +84,17 @@ def map_door_ha_state(lock_code: str) -> str:
     if code == "4":
         return "UNLOCKED"
     return "LOCKED"
+
+
+def _looks_like_badge(value: str, raw_card: str) -> bool:
+    v = value.strip()
+    if not v:
+        return False
+    if raw_card and v == raw_card:
+        return True
+    if v.startswith("[") and v.endswith("]"):
+        return True
+    return False
 
 
 class Atrium:
@@ -141,15 +155,20 @@ class Atrium:
 
         door_name = self._resolve_door_name(door_num, raw_door, obj_label)
 
-        user = (
+        raw_card = (event.get("ext_card") or event.get("card") or event.get("card_no") or "").strip()
+        raw_user = (
             snd_obj_label
             if snd_obj_type == "11"
             else (event.get("user") or event.get("user_label") or "").strip()
         )
+        if evt_code == "9" or _looks_like_badge(raw_user, raw_card):
+            user = ""
+        else:
+            user = raw_user
+
         source = (event.get("source") or snd_obj_label or "").strip()
         obj_sn = (event.get("obj_sn") or "").strip() or None
 
-        raw_card = (event.get("ext_card") or event.get("card") or event.get("card_no") or "").strip()
         if raw_card and user:
             self.last_card_by_user[user] = raw_card
             card = raw_card
@@ -164,10 +183,6 @@ class Atrium:
         parts.append(label)
         if user:
             parts.append(f"by {user}")
-        elif source and source != raw_door:
-            parts.append(f"by {source}")
-        if card:
-            parts.append(f"({card})")
         parts.append(evt_display)
 
         return {
