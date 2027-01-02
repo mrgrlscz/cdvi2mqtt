@@ -15,17 +15,18 @@ import paho.mqtt.client as mqtt
 import requests
 
 EVENT_LABELS: dict[str, str] = {
-    "0": "DOOR UNLOCKED",         # Logical unlock / command (unlock, unlock_T, operator)
-    "1": "DOOR LOCKED",           # Logical lock / return to locked state
-    "6": "DOOR FORCED",           # Contact detecting unauthorized opening (ON)
-    "8": "ACCESS GRANTED",        # Access/badge granted (reader/direction 1)
-    "9": "ACCESS DENIED",         # Badge/code denied (reader/direction 1)
-    "11": "DOOR RESTORED",        # Return to normal after door forced / left open (OFF)
-    "13": "ACCESS GRANTED",       # Duplicate of 8 (other reader/direction or access mode)
-    "16": "ACCESS DENIED",        # Duplicate of 9 (other denial context)
-    "17": "DOOR OPENED",          # Controller-side door opening (verify depending on wired contact)
-    "18": "DOOR LOCKED",          # Duplicate of 1 (depending on firmware: closing / end of door cycle)
-    "251": "DOOR MODIFIED",       # Configuration or internal state change of the door
+    "0": "Door Unlocked",           # Unlocked (indefinitely)
+    "1": "Door Locked",             # Locked (normal state)
+    "6": "Door Forced",             # Contact Forced
+    "8": "ACCESS GRANTED",          
+    "9": "ACCESS DENIED",           
+    "11": "Door Restore",           # Contact Restored 
+    "12": "Door Enabled",           # Access Disabled
+    "13": "Door Disabled",          # Access Enabled
+    "16": "ACCESS DENIED",          
+    "17": "Unlocked For Access",    # Unlocked (for delay)
+    "18": "Locked After Access",    # Locked (after delay)
+    "251": "Door Modified",         # Door Configuration Changed
 }
 
 
