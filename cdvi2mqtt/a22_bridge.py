@@ -18,12 +18,12 @@ EVENT_LABELS: dict[str, str] = {
     "0": "Door Unlocked",           # Unlocked (indefinitely)
     "1": "Door Locked",             # Locked (normal state)
     "6": "Door Forced",             # Contact Forced
-    "8": "ACCESS GRANTED",          
-    "9": "ACCESS DENIED",           
-    "11": "Door Restore",           # Contact Restored 
+    "8": "ACCESS GRANTED",
+    "9": "ACCESS DENIED",
+    "11": "Door Restore",           # Contact Restored
     "12": "Door Enabled",           # Access Disabled
     "13": "Door Disabled",          # Access Enabled
-    "16": "ACCESS DENIED",          
+    "16": "ACCESS DENIED",
     "17": "Unlocked For Access",    # Unlocked (for delay)
     "18": "Locked After Access",    # Locked (after delay)
     "251": "Door Modified",         # Door Configuration Changed
@@ -158,15 +158,17 @@ class Atrium:
         else:
             card = raw_card or None
 
-        parts = [evt_display, label]
+        parts: list[str] = []
         if door_name:
             parts.append(door_name)
+        parts.append(label)
         if user:
             parts.append(f"by {user}")
         elif source and source != raw_door:
             parts.append(f"by {source}")
         if card:
             parts.append(f"({card})")
+        parts.append(evt_display)
 
         return {
             "status": label,
