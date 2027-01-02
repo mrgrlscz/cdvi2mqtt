@@ -25,6 +25,7 @@ EVENT_LABELS: dict[str, str] = {
     "10": "In Alarm Restore",       # Closed after alarm
     "11": "Door Restore",           # Contact Restored 
     "12": "Door Enabled",           # Card access allowed
+    "13": "Door Disabled",          # Do not allow card access
     "17": "Unlocked For Access",    # Unlocked (for delay)
     "18": "Locked After Access",    # Locked (after delay)
     "250": "Added",                 # Card,user or access level Added
