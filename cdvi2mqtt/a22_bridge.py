@@ -123,7 +123,7 @@ class Atrium:
     def extract_parts(self, event: dict[str, str]) -> dict[str, Any]:
         """Normalize an Atrium EVENT attribute dictionary."""
         evt_code = str(event.get("obj_evt", "")).strip()
-        label = EVENT_LABELS.get(evt_code, f"event {evt_code}")
+        label = EVENT_LABELS[evt_code] if evt_code in EVENT_LABELS else "UNKNOWN EVENT"
 
         obj_label = (event.get("obj_label") or "").strip()
         snd_obj_label = (event.get("snd_obj_label") or "").strip()
@@ -156,7 +156,7 @@ class Atrium:
         else:
             card = raw_card or None
 
-        parts = [label]
+        parts = [evt_code or "?", label]
         if door_name:
             parts.append(door_name)
         if user:
@@ -298,8 +298,10 @@ class ControllerWorker:
         stop_event: threading.Event,
     ) -> None:
         self.ctrl_id = str(config.get("id") or config.get("name") or config["host"]).strip()
+        self.topic_ctrl_id = self.ctrl_id.lower()
         self.host = str(config["host"]).strip()
-        self.base_topic = f"{prefix}/{self.ctrl_id}".rstrip("/")
+        clean_prefix = prefix.strip("/").lower()
+        self.base_topic = f"{clean_prefix}/{self.topic_ctrl_id}".rstrip("/")
         self.poll_interval = float(config.get("interval") or poll_interval)
         self.doors_poll_interval = float(config.get("doors_poll_interval") or doors_poll_interval)
         self.event_size = int(config.get("event_size") or event_size)
@@ -501,7 +503,7 @@ def load_controllers() -> list[dict[str, Any]]:
 
 
 def main() -> None:
-    prefix = env_first("MQTT_BASE_PREFIX", "MQTT_BASE_TOPIC", default="cdvi").rstrip("/")
+    prefix = env_first("MQTT_BASE_PREFIX", "MQTT_BASE_TOPIC", default="cdvi").rstrip("/").lower()
     mqtt_host = env_first("MQTT_HOST", default="127.0.0.1")
     mqtt_port = env_int("MQTT_PORT", 1883)
     mqtt_user = env_first("MQTT_USER", default="")
