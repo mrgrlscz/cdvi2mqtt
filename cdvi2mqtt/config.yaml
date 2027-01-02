@@ -1,6 +1,6 @@
 name: "CDVI2MQTT"
 description: "Multi-controller MQTT bridge for CDVI Atrium A22 / A22K"
-version: "1.1.3"
+version: "1.1.4"
 slug: "cdvi2mqtt"
 init: false
 arch:
