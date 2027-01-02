@@ -157,7 +157,7 @@ class Atrium:
         else:
             card = raw_card or None
 
-        parts = [evt_code or "?", label]
+        parts = [evt_display, label]
         if door_name:
             parts.append(door_name)
         if user:
