@@ -123,6 +123,7 @@ class Atrium:
     def extract_parts(self, event: dict[str, str]) -> dict[str, Any]:
         """Normalize an Atrium EVENT attribute dictionary."""
         evt_code = str(event.get("obj_evt", "")).strip()
+        evt_display = evt_code.zfill(2) if evt_code.isdigit() else (evt_code or "?")
         label = EVENT_LABELS[evt_code] if evt_code in EVENT_LABELS else "UNKNOWN EVENT"
 
         obj_label = (event.get("obj_label") or "").strip()
