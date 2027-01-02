@@ -14,6 +14,20 @@ from typing import Any
 import paho.mqtt.client as mqtt
 import requests
 
+EVENT_LABELS: dict[str, str] = {
+    "0": "DOOR UNLOCKED",         # Logical unlock / command (unlock, unlock_T, operator)
+    "1": "DOOR LOCKED",           # Logical lock / return to locked state
+    "6": "DOOR FORCED",           # Contact detecting unauthorized opening (ON)
+    "8": "ACCESS GRANTED",        # Access/badge granted (reader/direction 1)
+    "9": "ACCESS DENIED",         # Badge/code denied (reader/direction 1)
+    "11": "DOOR RESTORED",        # Return to normal after door forced / left open (OFF)
+    "13": "ACCESS GRANTED",       # Duplicate of 8 (other reader/direction or access mode)
+    "16": "ACCESS DENIED",        # Duplicate of 9 (other denial context)
+    "17": "DOOR OPENED",          # Controller-side door opening (verify depending on wired contact)
+    "18": "DOOR LOCKED",          # Duplicate of 1 (depending on firmware: closing / end of door cycle)
+    "251": "DOOR MODIFIED",       # Configuration or internal state change of the door
+}
+
 
 def env_first(*names: str, default: str = "") -> str:
     for name in names:
@@ -78,12 +92,17 @@ class Atrium:
         password: str,
         timeout: float,
         default_event_size: int,
+        door_names: dict[str, str] | None = None,
     ) -> None:
         self.base_url = f"http://{host.rstrip('/')}/"
         self.user = user
         self.password = password
         self.timeout = timeout
         self.default_event_size = default_event_size
+        self.door_names = {
+            "1": (door_names or {}).get("1", "").strip(),
+            "2": (door_names or {}).get("2", "").strip(),
+        }
         self.http = requests.Session()
         self.key: str = "0123456789ABCDEF"
         self.logged_in: bool = False
@@ -91,30 +110,35 @@ class Atrium:
         self.last_obj_sn: str = "AA009913"
         self.last_card_by_user: dict[str, str] = {}
 
+    def _resolve_door_name(self, door_num: str | None, raw_door: str, obj_label: str) -> str | None:
+        if door_num and self.door_names.get(door_num):
+            return self.door_names[door_num]
+        combined = f"{raw_door} {obj_label}"
+        if "Door 01" in combined and self.door_names.get("1"):
+            return self.door_names["1"]
+        if "Door 02" in combined and self.door_names.get("2"):
+            return self.door_names["2"]
+        return raw_door or obj_label or None
+
     def extract_parts(self, event: dict[str, str]) -> dict[str, Any]:
         """Normalize an Atrium EVENT attribute dictionary."""
-        labels = {
-            "0": "DOOR UNLOCKED",         # Logical unlock / command (unlock, unlock_T, operator)
-            "1": "DOOR LOCKED",           # Logical lock / return to locked state
-            "6": "DOOR FORCED",           # Contact detecting unauthorized opening (ON)
-            "8": "ACCESS GRANTED",        # Access/badge granted (reader/direction 1)
-            "9": "ACCESS DENIED",         # Badge/code denied (reader/direction 1)
-            "11": "DOOR RESTORED",        # Return to normal after door forced / left open (OFF)
-            "13": "ACCESS GRANTED",       # Duplicate of 8 (other reader/direction or access mode)
-            "16": "ACCESS DENIED",        # Duplicate of 9 (other denial context)
-            "17": "DOOR OPENED",          # Controller-side door opening (verify depending on wired contact)
-            "18": "DOOR LOCKED",          # Duplicate of 1 (depending on firmware: closing / end of door cycle)
-            "251": "DOOR MODIFIED",       # Configuration or internal state change of the door
-        }
         evt_code = str(event.get("obj_evt", "")).strip()
-        label = labels.get(evt_code, f"événement {evt_code}")
+        label = EVENT_LABELS.get(evt_code, f"event {evt_code}")
 
         obj_label = (event.get("obj_label") or "").strip()
         snd_obj_label = (event.get("snd_obj_label") or "").strip()
         snd_obj_type = str(event.get("snd_obj_type", "")).strip()
         ext_obj_lbl_1 = (event.get("ext_obj_lbl_1") or "").strip()
 
-        door = ext_obj_lbl_1 or (obj_label if str(event.get("obj_type", "")).strip() == "4" else "")
+        raw_door = ext_obj_lbl_1 or (obj_label if str(event.get("obj_type", "")).strip() == "4" else "")
+        door_num: str | None = None
+        if "Door 01" in f"{raw_door} {obj_label}":
+            door_num = "1"
+        elif "Door 02" in f"{raw_door} {obj_label}":
+            door_num = "2"
+
+        door_name = self._resolve_door_name(door_num, raw_door, obj_label)
+
         user = (
             snd_obj_label
             if snd_obj_type == "11"
@@ -133,14 +157,12 @@ class Atrium:
             card = raw_card or None
 
         parts = [label]
-        if door:
-            parts.append(door)
-        elif obj_label:
-            parts.append(obj_label)
+        if door_name:
+            parts.append(door_name)
         if user:
-            parts.append(f"par {user}")
-        elif source and source != door:
-            parts.append(f"par {source}")
+            parts.append(f"by {user}")
+        elif source and source != raw_door:
+            parts.append(f"by {source}")
         if card:
             parts.append(f"({card})")
 
@@ -149,8 +171,9 @@ class Atrium:
             "summary": " | ".join(parts),
             "obj_evt": int(evt_code) if evt_code.isdigit() else evt_code,
             "obj_label": obj_label or None,
+            "door_name": door_name,
             "source": source or None,
-            "door": door or None,
+            "door": door_num or (raw_door or None),
             "user": user or None,
             "card": card,
             "obj_sn": obj_sn,
@@ -297,6 +320,10 @@ class ControllerWorker:
             "1": str(config.get("door_1_suffix") or env_first("A22K_DOOR_1_SUFFIX", default="0")),
             "2": str(config.get("door_2_suffix") or env_first("A22K_DOOR_2_SUFFIX", default="1")),
         }
+        self.door_names = {
+            "1": str(config.get("door_1_name") or "").strip(),
+            "2": str(config.get("door_2_name") or "").strip(),
+        }
 
         self.atrium = Atrium(
             host=self.host,
@@ -304,6 +331,7 @@ class ControllerWorker:
             password=password,
             timeout=ctrl_timeout,
             default_event_size=self.event_size,
+            door_names=self.door_names,
         )
         self.mqtt = mqtt_client
         self.stop_event = stop_event
@@ -325,10 +353,13 @@ class ControllerWorker:
         self.last_doors_poll = 0.0
 
     def handle_command(self, payload_bytes: bytes) -> None:
+        raw = payload_bytes.decode("utf-8", errors="replace").strip()
+        if not raw:
+            return
         try:
-            payload = json.loads(payload_bytes.decode("utf-8"))
+            payload = json.loads(raw)
         except Exception as exc:
-            print(f"[{self.ctrl_id}] [CMD] Invalid JSON payload: {exc}", flush=True)
+            print(f"[{self.ctrl_id}] [CMD] Invalid JSON payload ({raw!r}): {exc}", flush=True)
             return
 
         cmd = str(payload.get("cmd") or payload.get("action") or "unlock_T").strip()
