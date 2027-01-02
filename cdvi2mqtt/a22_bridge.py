@@ -531,16 +531,19 @@ class ControllerWorker:
 
         if nb is not None and self.last_nb is not None:
             if nb <= self.last_nb:
-                if nb <= 5 and self.last_nb > 20:
+                # Vrai reset usine uniquement si le compteur repart très bas (<= 5)
+                # et reste bas sur 5 cycles consécutifs
+                if nb <= 5 and self.last_nb > 50:
                     self.low_nb_streak += 1
-                    if self.low_nb_streak < 3:
+                    if self.low_nb_streak < 5:
                         return
                     print(
-                        f"[{self.ctrl_id}] Confirmed event counter reset ({self.last_nb} -> {nb}).",
+                        f"[{self.ctrl_id}] Confirmed factory reset ({self.last_nb} -> {nb}).",
                         flush=True,
                     )
                     self.recent_event_sigs.clear()
                     self.recent_event_order.clear()
+                    self.last_nb = None
                     self.low_nb_streak = 0
                 else:
                     return
@@ -568,12 +571,12 @@ class ControllerWorker:
 
         self.recent_event_sigs.add(sig)
         self.recent_event_order.append(sig)
-        if len(self.recent_event_order) > 500:
+        if len(self.recent_event_order) > 1000:
             oldest = self.recent_event_order.pop(0)
             self.recent_event_sigs.discard(oldest)
 
         if nb is not None:
-            self.last_nb = nb
+            self.last_nb = nb if self.last_nb is None else max(self.last_nb, nb)
 
     def _sync_doors_state(self, force: bool = False) -> None:
         now = time.monotonic()
