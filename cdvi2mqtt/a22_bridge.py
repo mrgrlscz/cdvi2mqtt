@@ -23,7 +23,7 @@ EVENT_LABELS: dict[str, str] = {
     "8": "Access Granted",          # Card known and accepted
     "9": "Access Denied",           # Card unknown or rejected
     "10": "In Alarm Restore",       # Closed after alarm
-    "11": "Door Restore",           # Contact Restored 
+    "11": "Door Restore",           # Contact Restored
     "12": "Door Enabled",           # Card access allowed
     "13": "Door Disabled",          # Do not allow card access
     "17": "Unlocked For Access",    # Unlocked (for delay)
@@ -98,6 +98,10 @@ def _looks_like_badge(value: str, raw_card: str) -> bool:
     return False
 
 
+def _normalize_door_key(value: str) -> str:
+    return re.sub(r"[^A-Z0-9:_-]+", "", value.strip().upper().replace("%3A", ":"))
+
+
 class Atrium:
     """Client for a single CDVI Atrium A22/A22K controller over XML/RC4."""
 
@@ -109,6 +113,7 @@ class Atrium:
         timeout: float,
         default_event_size: int,
         door_names: dict[str, str] | None = None,
+        door_suffix_map: dict[str, str] | None = None,
     ) -> None:
         self.base_url = f"http://{host.rstrip('/')}/"
         self.user = user
@@ -119,6 +124,10 @@ class Atrium:
             "1": (door_names or {}).get("1", "").strip(),
             "2": (door_names or {}).get("2", "").strip(),
         }
+        self.door_suffix_map = {
+            "1": str((door_suffix_map or {}).get("1", "0")).strip(),
+            "2": str((door_suffix_map or {}).get("2", "1")).strip(),
+        }
         self.http = requests.Session()
         self.key: str = "0123456789ABCDEF"
         self.logged_in: bool = False
@@ -126,14 +135,98 @@ class Atrium:
         self.last_obj_sn: str = "AA009913"
         self.last_card_by_user: dict[str, str] = {}
 
+        # Mapping technique (jamais dépendant du nom affiché) : clé normalisée -> "1" ou "2"
+        self.door_id_map: dict[str, str] = {}
+        self.obj_id_to_door: dict[str, str] = {}
+        self._seed_default_door_id_map()
+
+    def _seed_default_door_id_map(self) -> None:
+        sn = _normalize_door_key(self.last_obj_sn)
+        for door_num, suffix in self.door_suffix_map.items():
+            s = suffix.strip()
+            if not s:
+                continue
+            self.door_id_map[_normalize_door_key(s)] = door_num
+            if sn:
+                self.door_id_map[f"{sn}:{_normalize_door_key(s)}"] = door_num
+
+    def register_doors_from_xml(self, doors: list[dict[str, str]]) -> None:
+        """Build door_id_map from doors.xml attributes/order without relying on labels."""
+        suffix_to_door = {
+            _normalize_door_key(v): k for k, v in self.door_suffix_map.items() if v.strip()
+        }
+        for idx, door in enumerate(doors):
+            door_num = str(idx + 1) if idx in (0, 1) else None
+            raw_id = str(door.get("id") or door.get("doors_id") or "").strip()
+            norm_id = _normalize_door_key(raw_id)
+
+            if norm_id and norm_id in suffix_to_door:
+                door_num = suffix_to_door[norm_id]
+            elif ":" in norm_id:
+                tail = norm_id.rsplit(":", 1)[-1]
+                if tail in suffix_to_door:
+                    door_num = suffix_to_door[tail]
+
+            if not door_num:
+                continue
+
+            if norm_id:
+                self.door_id_map[norm_id] = door_num
+                if ":" in norm_id:
+                    self.door_id_map[norm_id.rsplit(":", 1)[-1]] = door_num
+                else:
+                    sn = _normalize_door_key(self.last_obj_sn)
+                    if sn:
+                        self.door_id_map[f"{sn}:{norm_id}"] = door_num
+
+            for attr in ("obj_id", "sn", "serial"):
+                val = _normalize_door_key(str(door.get(attr) or ""))
+                if val:
+                    self.door_id_map[val] = door_num
+
+    def _resolve_door_num(self, event: dict[str, str], raw_door: str, obj_label: str) -> str | None:
+        self._seed_default_door_id_map()
+
+        candidates: list[str] = []
+        for key in ("doors_id", "door_id", "door", "obj_id", "snd_obj_id", "ext_obj_id_1"):
+            val = str(event.get(key) or "").strip()
+            if val:
+                candidates.append(val)
+
+        obj_sn = str(event.get("obj_sn") or "").strip()
+        if obj_sn:
+            self.last_obj_sn = obj_sn
+            norm_sn = _normalize_door_key(obj_sn)
+            for cand in list(candidates):
+                norm_cand = _normalize_door_key(cand)
+                if norm_cand in ("0", "1"):
+                    candidates.append(f"{norm_sn}:{norm_cand}")
+
+        for cand in candidates:
+            norm = _normalize_door_key(cand)
+            if norm in self.door_id_map:
+                return self.door_id_map[norm]
+            if ":" in norm:
+                tail = norm.rsplit(":", 1)[-1]
+                if tail in self.door_id_map:
+                    return self.door_id_map[tail]
+
+        obj_type = str(event.get("obj_type") or "").strip()
+        obj_id = _normalize_door_key(str(event.get("obj_id") or ""))
+        if obj_type == "4" and obj_id and obj_id in self.obj_id_to_door:
+            return self.obj_id_to_door[obj_id]
+
+        # Repli legacy uniquement si aucun ID technique n'a permis de trancher
+        combined = f"{raw_door} {obj_label}"
+        if "Door 01" in combined:
+            return "1"
+        if "Door 02" in combined:
+            return "2"
+        return None
+
     def _resolve_door_name(self, door_num: str | None, raw_door: str, obj_label: str) -> str | None:
         if door_num and self.door_names.get(door_num):
             return self.door_names[door_num]
-        combined = f"{raw_door} {obj_label}"
-        if "Door 01" in combined and self.door_names.get("1"):
-            return self.door_names["1"]
-        if "Door 02" in combined and self.door_names.get("2"):
-            return self.door_names["2"]
         return raw_door or obj_label or None
 
     def extract_parts(self, event: dict[str, str]) -> dict[str, Any]:
@@ -148,11 +241,12 @@ class Atrium:
         ext_obj_lbl_1 = (event.get("ext_obj_lbl_1") or "").strip()
 
         raw_door = ext_obj_lbl_1 or (obj_label if str(event.get("obj_type", "")).strip() == "4" else "")
-        door_num: str | None = None
-        if "Door 01" in f"{raw_door} {obj_label}":
-            door_num = "1"
-        elif "Door 02" in f"{raw_door} {obj_label}":
-            door_num = "2"
+        door_num = self._resolve_door_num(event, raw_door, obj_label)
+
+        obj_type = str(event.get("obj_type") or "").strip()
+        obj_id = _normalize_door_key(str(event.get("obj_id") or ""))
+        if obj_type == "4" and obj_id and door_num:
+            self.obj_id_to_door[obj_id] = door_num
 
         door_name = self._resolve_door_name(door_num, raw_door, obj_label)
 
@@ -193,7 +287,8 @@ class Atrium:
             "obj_label": obj_label or None,
             "door_name": door_name,
             "source": source or None,
-            "door": door_num or (raw_door or None),
+            "door": door_num,
+            "door_raw": raw_door or None,
             "user": user or None,
             "card": card,
             "obj_sn": obj_sn,
@@ -286,7 +381,9 @@ class Atrium:
     def doors_state(self) -> list[dict[str, str]]:
         with self.io_lock:
             root = self.request("GET", "doors.xml", params={"page": 1, "per_page": 20})
-        return [dict(d.attrib) for d in root.iter("DOOR")]
+        doors = [dict(d.attrib) for d in root.iter("DOOR")]
+        self.register_doors_from_xml(doors)
+        return doors
 
     def door_command(self, doors_id: str, doors_cmd: str = "unlock_T") -> ET.Element:
         payload = f"doors_cmd={doors_cmd}&doors_id={doors_id}".encode("utf-8")
@@ -354,6 +451,7 @@ class ControllerWorker:
             timeout=ctrl_timeout,
             default_event_size=self.event_size,
             door_names=self.door_names,
+            door_suffix_map=self.door_suffix_map,
         )
         self.mqtt = mqtt_client
         self.stop_event = stop_event
@@ -420,8 +518,11 @@ class ControllerWorker:
         except ValueError:
             nb = None
 
-        if nb is not None and self.last_nb is not None and nb <= self.last_nb:
-            return
+        if nb is not None and self.last_nb is not None:
+            if nb == self.last_nb:
+                return
+            if nb < self.last_nb:
+                print(f"[{self.ctrl_id}] Event counter reset detected ({self.last_nb} -> {nb}), resyncing.", flush=True)
 
         parts = self.atrium.extract_parts(ev)
         now_ts = int(time.time())
@@ -474,6 +575,7 @@ class ControllerWorker:
                 try:
                     if not self.atrium.logged_in:
                         self.atrium.login()
+                        self._sync_doors_state(force=True)
                     evs = self.atrium.events(event_size=self.event_size)
                     evs_sorted = sorted(evs, key=lambda e: int(e.get("nb") or e.get("serial") or 0))
                     for ev in evs_sorted:
